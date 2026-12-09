@@ -1,0 +1,24 @@
+{
+  "name": "jest-expo-lookup-repro",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "start": "expo start",
+    "test": "jest",
+    "bench": "node bench.mjs"
+  },
+  "jest": {
+    "preset": "jest-expo"
+  },
+  "dependencies": {
+    "@expo/ui": "~58.1.0",
+    "expo": "~58.1.1",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "devDependencies": {
+    "jest": "~30.5.2",
+    "jest-expo": "58.0.16",
+    "patch-package": "^8.0.1"
+  }
+}
