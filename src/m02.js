@@ -1,4 +1,4 @@
-// Link 02 of a chain of 15 modules. A real app reaches @expo/ui through screens, layouts and components,
+// Link 02 of a chain of 3 modules. A real app reaches @expo/ui through screens, layouts and components,
 // and every module on that path stays on the stack while @expo/ui loads.
 require('./m03');
 

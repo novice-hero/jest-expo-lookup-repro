@@ -10,7 +10,7 @@ const SETUP = 'node_modules/jest-expo/src/preset/setup.js';
 const LOG = `${process.cwd()}/.lookups.jsonl`;
 const jest = ['node_modules/jest/bin/jest.js', '--runInBand', '--silent'];
 
-const isPatched = () => readFileSync(SETUP, 'utf8').includes('lookupCache');
+const isPatched = () => readFileSync(SETUP, 'utf8').includes('frameMatchCache');
 
 function setPatched(on) {
   if (on === isPatched()) return;
@@ -25,10 +25,10 @@ function runJest() {
   return (performance.now() - started) / 1000;
 }
 
-// The function that walks the stack is attemptLookup as published and attemptLookupUncached with the patch.
+// Each call to attemptLookup walks the stack once.
 function count() {
   const original = readFileSync(SETUP, 'utf8');
-  const worker = isPatched() ? 'attemptLookupUncached' : 'attemptLookup';
+  const worker = 'attemptLookup';
   const head = `function ${worker}(moduleName) {`;
   const counted = `${original.replace(head, `function __${worker}(moduleName) {`)}
 const __fileId = Math.random().toString(36).slice(2);

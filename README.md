@@ -1,12 +1,12 @@
-# jest-expo attemptLookup repeats the same failed stack walk for every requireNativeView('ExpoUI') call
+# jest-expo attemptLookup reads every stack frame again for every requireNativeView('ExpoUI') call
 
 Minimal reproduction for a jest-expo 58 test-speed problem in projects that use `@expo/ui`.
 
-`jest-expo/src/preset/setup.js` finds a native module's mock in `attemptLookup`. It walks the current stack trace and reads the source of every frame that exists on disk with `fs.readFileSync` until one matches `requireNativeModule('<Name>')`. The result is not remembered, so the next lookup of the same name walks and reads the stack again.
+`jest-expo/src/preset/setup.js` finds a native module's mock in `attemptLookup`. It walks the current stack trace and reads the source of every frame that exists on disk with `fs.readFileSync` until one matches `requireNativeModule('<Name>')`. Nothing is remembered, so the next lookup reads the same files again.
 
-`@expo/ui` calls `requireNativeView('ExpoUI', ...)` at import time from most of its modules, so importing `@expo/ui/swift-ui` runs `attemptLookup('ExpoUI')` 76 times. `@expo/ui` has no `mocks/ExpoUI`, so every walk ends without a match. The cost grows with the import chain: in an app, `@expo/ui` loads through screens, layouts and components, and each of those files is read again on every lookup.
+`@expo/ui` calls `requireNativeView('ExpoUI', ...)` at import time from most of its modules, so importing `@expo/ui/swift-ui` runs `attemptLookup('ExpoUI')` 76 times. `@expo/ui` has no `mocks/ExpoUI`, so every walk reads the whole stack and ends without a match. When `@expo/ui` loads while a screen renders, as it does with expo-router routes, `react-reconciler.development.js` (814 KB) is on the stack and is read again on every lookup.
 
-The project is a blank SDK 58 app with `@expo/ui`, plus 20 identical test files. Each test file requires a chain of 15 small modules (`src/m01.js` to `src/m15.js`), and the last one requires `@expo/ui/swift-ui`.
+The project is a blank SDK 58 app with `@expo/ui` and `@testing-library/react-native`, plus 20 identical test files. Each test file renders a component that requires a chain of 3 small modules (`src/m01.js` to `src/m03.js`), and the last one requires `@expo/ui/swift-ui`.
 
 ## Steps
 
@@ -25,21 +25,53 @@ macOS, Node 22.23.4, Apple M1 Pro (10 cores), warm cache, `--runInBand`, two ben
 
 | Setup | Wall time | Stack walks in attemptLookup | Files read by attemptLookup |
 | --- | --- | --- | --- |
-| jest-expo 58.0.16 | 3.5–3.7 s | 1,640 (1,520 for `ExpoUI`) | 14,944 (54 MB) |
-| jest-expo 58.0.16 + patch | 1.8–1.9 s | 100 (20 for `ExpoUI`) | 304 (1 MB) |
+| jest-expo 58.0.16 | 14.0–14.3 s | 1,640 (1,520 for `ExpoUI`) | 24,484 (12.5 GB) |
+| jest-expo 58.0.16 + patch | 3.5–3.6 s | 1,640 (1,520 for `ExpoUI`) | 244 (18 MB) |
 
 ## Proposed fix
 
-Remember the result per module name, `null` included. The same name always resolves to the same mock (or to none), so the lookup result does not change. Jest runs the setup file again for each test file, so the cache never outlives one file.
+Remember whether a file calls `requireNativeModule(name)`, per module name and file. Files do not change during a test run, so every lookup returns the same mock (or none) as before, from any stack. The lookup still runs each time and still calls `jest.requireActual`, so `jest.resetModules()` still gives a fresh mock. Jest runs the setup file again for each test file, so the cache never outlives one file.
 
 ```diff
-+const lookupCache = new Map();
- function attemptLookup(moduleName) {
-+  if (!lookupCache.has(moduleName)) lookupCache.set(moduleName, attemptLookupUncached(moduleName));
-+  return lookupCache.get(moduleName);
++// Files do not change during a test run, so remember whether a file calls requireNativeModule(name).
++const frameMatchCache = new Map();
++function fileCallsNativeModule(fileName, moduleName) {
++  if (!fs.existsSync(fileName)) {
++    return false;
++  }
++  const fileContents = fs.readFileSync(fileName, { encoding: 'utf8' });
++  // Matches requireNativeModule<OptionalGeneric>("ModuleName")
++  const regexPattern = new RegExp(
++    `require(?:Optional)?NativeModule\\s*(?:<${moduleName}Module>)?\\s*\\(['"]${moduleName}['"]\\)`
++  );
++  return regexPattern.test(fileContents);
 +}
 +
-+function attemptLookupUncached(moduleName) {
+ function attemptLookup(moduleName) {
    // hack to get the package name from the module name
    const filePath = stackTrace.getSync().find((line) => {
+@@
+     if (/[\\/]node_modules[\\/](?:@jest[\\/]|jest-[^\\/]+[\\/])/.test(line.fileName)) {
+       return false;
+     }
+-    if (!fs.existsSync(line.fileName)) {
+-      return false;
++    const key = `${moduleName}\n${line.fileName}`;
++    if (!frameMatchCache.has(key)) {
++      frameMatchCache.set(key, fileCallsNativeModule(line.fileName, moduleName));
+     }
+-    const fileContents = fs.readFileSync(line.fileName, { encoding: 'utf8' });
+-    // Matches requireNativeModule<OptionalGeneric>("ModuleName")
+-    const regexPattern = new RegExp(
+-      `require(?:Optional)?NativeModule\\s*(?:<${moduleName}Module>)?\\s*\\(['"]${moduleName}['"]\\)`
+-    );
+-
+-    if (regexPattern.test(fileContents)) {
+-      return true;
+-    }
+-    return false;
++    return frameMatchCache.get(key);
+   });
 ```
+
+Caching the result per module name would be faster still, but the result depends on the stack, and a cached module would survive `jest.resetModules()`.

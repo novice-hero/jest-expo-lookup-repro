@@ -1,6 +1,12 @@
-// Loads @expo/ui/swift-ui through a chain of 15 app modules, as a screen test does.
-require('../src/m01');
+// Renders a screen that loads @expo/ui/swift-ui through a chain of 3 app modules.
+// expo-router loads route files while it renders, so React's reconciler is on the stack too.
+const { render } = require('@testing-library/react-native');
 
-test('loads @expo/ui/swift-ui through app modules (15)', () => {
-  expect(true).toBe(true);
+function Screen() {
+  require('../src/m01');
+  return null;
+}
+
+test('loads @expo/ui/swift-ui while rendering a screen (15)', async () => {
+  await render(<Screen />);
 });

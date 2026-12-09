@@ -1,6 +1,6 @@
-// Link 03 of a chain of 15 modules. A real app reaches @expo/ui through screens, layouts and components,
+// Link 03 of a chain of 3 modules. A real app reaches @expo/ui through screens, layouts and components,
 // and every module on that path stays on the stack while @expo/ui loads.
-require('./m04');
+require('@expo/ui/swift-ui');
 
 export function helper03_1(value) { return { id: '03-1', value, at: Date.now() }; }
 export function helper03_2(value) { return { id: '03-2', value, at: Date.now() }; }
